@@ -1,96 +1,148 @@
-version: '3'
+version: '3.8'
+
 services:
   mysql:
+    platform: 'linux/amd64'
     image: mysql:5.7
-    container_name: mysql
+    container_name: ec-mysql
     command: mysqld --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: root #设置root帐号密码
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: ${TZ}
     ports:
       - 3306:3306
     volumes:
-      - /mydata/mysql/data/db:/var/lib/mysql #数据文件挂载
-      - /mydata/mysql/data/conf:/etc/mysql/conf.d #配置文件挂载
-      - /mydata/mysql/log:/var/log/mysql #日志文件挂载
+      - ${basepath}/mydata/mysql/data/db:/var/lib/mysql
+      - ${basepath}/mydata/mysql/data/conf:/etc/mysql/conf.d
+      - ${basepath}/mydata/mysql/log:/var/log/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ec-ms-demo-net
+
   redis:
     image: redis:7
-    container_name: redis
+    container_name: ec-redis
     command: redis-server --appendonly yes
     volumes:
-      - /mydata/redis/data:/data #数据文件挂载
+      - ${basepath}/mydata/redis/data:/data
     ports:
       - 6379:6379
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ec-ms-demo-net
+
   nginx:
-    image: nginx:1.22
-    container_name: nginx
+#    image: nginx:1.22
+    image: nginx:stable-alpine
+    container_name: ec-nginx
+#    volumes:
+#      - ${basepath}/mydata/nginx/conf:/etc/nginx
+#      - ${basepath}/mydata/nginx/html:/usr/share/nginx/html
+#      - ${basepath}/mydata/nginx/log:/var/log/nginx
     volumes:
-      - /mydata/nginx/conf:/etc/nginx #配置文件挂载
-      - /mydata/nginx/html:/usr/share/nginx/html #静态资源根目录挂载
-      - /mydata/nginx/log:/var/log/nginx #日志文件挂载
+      - ${basepath}/mydata/nginx/conf/nginx.conf:/etc/nginx/nginx.conf
+      - ${basepath}/mydata/nginx/conf/conf.d:/etc/nginx/conf.d
+      - ${basepath}/mydata/nginx/html:/usr/share/nginx/html
+      - ${basepath}/mydata/nginx/logs:/var/log/nginx
     ports:
       - 80:80
+    networks:
+      - ec-ms-demo-net
+
   rabbitmq:
-    image: rabbitmq:3.9.11-management
-    container_name: rabbitmq
+    image: rabbitmq:3.11.26-management
+    container_name: ec-rabbitmq
     volumes:
-      - /mydata/rabbitmq/data:/var/lib/rabbitmq #数据文件挂载
-      - /mydata/rabbitmq/log:/var/log/rabbitmq #日志文件挂载
+      - ${basepath}/mydata/rabbitmq/data:/var/lib/rabbitmq
+      - ${basepath}/mydata/rabbitmq/log:/var/log/rabbitmq
     ports:
       - 5672:5672
       - 15672:15672
+    networks:
+      - ec-ms-demo-net
+
   elasticsearch:
     image: elasticsearch:7.17.3
-    container_name: elasticsearch
+    container_name: ec-elasticsearch
     user: root
     environment:
-      - "cluster.name=elasticsearch" #设置集群名称为elasticsearch
-      - "discovery.type=single-node" #以单一节点模式启动
-      - "ES_JAVA_OPTS=-Xms512m -Xmx1024m" #设置使用jvm内存大小
+      cluster.name: elasticsearch
+      discovery.type: single-node
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
     volumes:
-      - /mydata/elasticsearch/plugins:/usr/share/elasticsearch/plugins #插件文件挂载
-      - /mydata/elasticsearch/data:/usr/share/elasticsearch/data #数据文件挂载
+      - ${basepath}/mydata/elasticsearch/plugins:/usr/share/elasticsearch/plugins
+      - ${basepath}/mydata/elasticsearch/data:/usr/share/elasticsearch/data
     ports:
       - 9200:9200
       - 9300:9300
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+    networks:
+      - ec-ms-demo-net
+
   logstash:
+    platform: 'linux/amd64'
     image: logstash:7.17.3
-    container_name: logstash
+    container_name: ec-logstash
     environment:
-      - TZ=Asia/Shanghai
+      TZ: ${TZ}
     volumes:
-      - /mydata/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf #挂载logstash的配置文件
+      - ${basepath}/mydata/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf
     depends_on:
-      - elasticsearch #kibana在elasticsearch启动之后再启动
-    links:
-      - elasticsearch:es #可以用es这个域名访问elasticsearch服务
+      elasticsearch:
+        condition: service_healthy
     ports:
-      - 4560:4560
-      - 4561:4561
-      - 4562:4562
-      - 4563:4563
+      - 4560-4563:4560-4563
+    networks:
+      - ec-ms-demo-net
+
   kibana:
+    platform: 'linux/amd64'
     image: kibana:7.17.3
-    container_name: kibana
-    links:
-      - elasticsearch:es #可以用es这个域名访问elasticsearch服务
+    container_name: ec-kibana
     depends_on:
-      - elasticsearch #kibana在elasticsearch启动之后再启动
+      elasticsearch:
+        condition: service_healthy
     environment:
-      - "elasticsearch.hosts=http://es:9200" #设置访问elasticsearch的地址
+      ELASTICSEARCH_HOSTS: "http://elasticsearch:9200"
     ports:
       - 5601:5601
+    networks:
+      - ec-ms-demo-net
+
   mongo:
     image: mongo:4
-    container_name: mongo
+    container_name: ec-mongo
     volumes:
-      - /mydata/mongo/db:/data/db #数据文件挂载
+      - ${basepath}/mydata/mongo/db:/data/db
     ports:
       - 27017:27017
+    networks:
+      - ec-ms-demo-net
+
   nacos-registry:
+    platform: 'linux/amd64'
     image: nacos/nacos-server:v2.1.0
-    container_name: nacos-registry
+    container_name: ec-nacos-registry
     environment:
-      - "MODE=standalone"
+      MODE: standalone
     ports:
       - 8848:8848
+    networks:
+      - ec-ms-demo-net
+
+networks:
+  ec-ms-demo-net:
+    driver: bridge
