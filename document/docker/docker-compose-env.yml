@@ -41,13 +41,8 @@ services:
       - ec-ms-demo-net
 
   nginx:
-#    image: nginx:1.22
     image: nginx:stable-alpine
     container_name: ec-nginx
-#    volumes:
-#      - ${basepath}/mydata/nginx/conf:/etc/nginx
-#      - ${basepath}/mydata/nginx/html:/usr/share/nginx/html
-#      - ${basepath}/mydata/nginx/log:/var/log/nginx
     volumes:
       - ${basepath}/mydata/nginx/conf/nginx.conf:/etc/nginx/nginx.conf
       - ${basepath}/mydata/nginx/conf/conf.d:/etc/nginx/conf.d
@@ -78,6 +73,11 @@ services:
       cluster.name: elasticsearch
       discovery.type: single-node
       ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      # flood-stage 無効化（開発用）
+      cluster.routing.allocation.disk.watermark.low: "95%"
+      cluster.routing.allocation.disk.watermark.high: "98%"
+      cluster.routing.allocation.disk.watermark.flood_stage: "99%"
+      cluster.routing.allocation.disk.threshold_enabled: "false"
     volumes:
       - ${basepath}/mydata/elasticsearch/plugins:/usr/share/elasticsearch/plugins
       - ${basepath}/mydata/elasticsearch/data:/usr/share/elasticsearch/data
@@ -119,9 +119,14 @@ services:
       elasticsearch:
         condition: service_healthy
     environment:
-      ELASTICSEARCH_HOSTS: "http://elasticsearch:9200"
+      ELASTICSEARCH_HOSTS: "http://ec-elasticsearch:9200"
     ports:
       - 5601:5601
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5601 || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
     networks:
       - ec-ms-demo-net
 
