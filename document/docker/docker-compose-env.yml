@@ -104,7 +104,10 @@ services:
       elasticsearch:
         condition: service_healthy
     ports:
-      - 4560-4563:4560-4563
+      - 4560:4560
+      - 4561:4561
+      - 4562:4562
+      - 4563:4563
     networks:
       - ec-ms-demo-net
 
